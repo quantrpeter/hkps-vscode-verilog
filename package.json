@@ -3,10 +3,19 @@
   "displayName": "HKPS Verilog Reader",
   "description": "A reading coach for Verilog: hierarchy, drivers, always-block meaning, and FSMs for programmers learning hardware.",
   "version": "0.1.0",
-  "publisher": "hkps",
-  "license": "MIT",
+  "publisher": "hongkongprogrammingsociety",
+  "license": "Apache-2.0",
   "engines": {
     "vscode": "^1.85.0"
+  },
+  "author": {
+    "name": "Peter",
+    "email": "peter@hkprog.org",
+    "url": "https://www.hkprog.org"
+  },
+      "repository": {
+      "type": "git",
+      "url": "https://github.com/quantrpeter/hkps-vscode-verilog"
   },
   "categories": [
     "Programming Languages",
