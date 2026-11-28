@@ -1,0 +1,5 @@
+{
+  "name": "SystemVerilog",
+  "scopeName": "source.systemverilog",
+  "patterns": [{ "include": "source.verilog" }]
+}

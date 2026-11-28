@@ -1,0 +1,11 @@
+src/**
+test/**
+dist-test/**
+**/*.map
+tsconfig*.json
+esbuild.js
+PLAN.md
+node_modules/**
+!dist/web-tree-sitter.wasm
+.vscode/**
+*.tgz

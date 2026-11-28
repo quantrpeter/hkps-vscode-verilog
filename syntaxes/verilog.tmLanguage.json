@@ -1,0 +1,45 @@
+{
+  "name": "Verilog",
+  "scopeName": "source.verilog",
+  "patterns": [{ "include": "#main" }],
+  "repository": {
+    "main": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#string" },
+        { "include": "#directive" },
+        { "include": "#number" },
+        { "include": "#keyword" },
+        { "include": "#identifier" }
+      ]
+    },
+    "comment": {
+      "patterns": [
+        { "name": "comment.line.double-slash.verilog", "match": "//.*$" },
+        { "name": "comment.block.verilog", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.verilog",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.verilog" }]
+    },
+    "directive": {
+      "name": "keyword.control.directive.verilog",
+      "match": "`[A-Za-z_][A-Za-z0-9_]*"
+    },
+    "number": {
+      "name": "constant.numeric.verilog",
+      "match": "\\b\\d+'[sS]?[bBoOdDhH][0-9a-fA-FxzXZ_]+|\\b\\d+\\b"
+    },
+    "keyword": {
+      "name": "keyword.other.verilog",
+      "match": "\\b(module|endmodule|input|output|inout|wire|reg|logic|parameter|localparam|assign|always|always_ff|always_comb|always_latch|begin|end|if|else|case|endcase|default|posedge|negedge|generate|endgenerate|for|function|endfunction|task|endtask|signed|unsigned)\\b"
+    },
+    "identifier": {
+      "name": "variable.other.verilog",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_$]*\\b"
+    }
+  }
+}

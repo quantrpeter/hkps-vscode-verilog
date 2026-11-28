@@ -1,0 +1,173 @@
+{
+  "name": "hkps-vscode-verilog",
+  "displayName": "HKPS Verilog Reader",
+  "description": "A reading coach for Verilog: hierarchy, drivers, always-block meaning, and FSMs for programmers learning hardware.",
+  "version": "0.1.0",
+  "publisher": "hkps",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Education"
+  ],
+  "activationEvents": [
+    "onLanguage:verilog",
+    "onLanguage:systemverilog"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "verilog",
+        "aliases": ["Verilog", "verilog"],
+        "extensions": [".v", ".vh"],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "systemverilog",
+        "aliases": ["SystemVerilog", "systemverilog"],
+        "extensions": [".sv", ".svh"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "verilog",
+        "scopeName": "source.verilog",
+        "path": "./syntaxes/verilog.tmLanguage.json"
+      },
+      {
+        "language": "systemverilog",
+        "scopeName": "source.systemverilog",
+        "path": "./syntaxes/systemverilog.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "hkps.showHierarchy",
+        "title": "HKPS: Show Module Hierarchy",
+        "category": "HKPS Verilog"
+      },
+      {
+        "command": "hkps.traceDrivers",
+        "title": "HKPS: Trace Drivers of Signal",
+        "category": "HKPS Verilog"
+      },
+      {
+        "command": "hkps.traceLoads",
+        "title": "HKPS: Trace Loads of Signal",
+        "category": "HKPS Verilog"
+      },
+      {
+        "command": "hkps.showConnections",
+        "title": "HKPS: Show Connected Signals",
+        "category": "HKPS Verilog"
+      },
+      {
+        "command": "hkps.explainAlways",
+        "title": "HKPS: Explain Always Block",
+        "category": "HKPS Verilog"
+      },
+      {
+        "command": "hkps.showFsm",
+        "title": "HKPS: Show FSM",
+        "category": "HKPS Verilog"
+      },
+      {
+        "command": "hkps.refreshIndex",
+        "title": "HKPS: Refresh Workspace Index",
+        "category": "HKPS Verilog"
+      }
+    ],
+    "views": {
+      "hkps": [
+        {
+          "id": "hkps.hierarchy",
+          "name": "Module Hierarchy"
+        },
+        {
+          "id": "hkps.connections",
+          "type": "webview",
+          "name": "Signal Net"
+        },
+        {
+          "id": "hkps.signals",
+          "name": "Signal Drivers / Loads"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "hkps",
+          "title": "HKPS Verilog",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "hkps.showConnections",
+          "when": "editorLangId == verilog || editorLangId == systemverilog",
+          "group": "navigation@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "hkps.refreshIndex",
+          "when": "view == hkps.hierarchy",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "hkps.traceDrivers",
+          "when": "view == hkps.signals && viewItem == signal",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "HKPS Verilog Reader",
+      "properties": {
+        "hkps.analogy.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show software analogies in hovers and always-block cards. Turn off once the hardware meaning is familiar."
+        },
+        "hkps.macros": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": ["string", "number", "boolean"]
+          },
+          "markdownDescription": "Macros treated as defined for `` `ifdef `` fading. Example: `{ \"SYNTHESIS\": 1 }`. Undefined names are not defined. `` `else `` is active only when every preceding condition in the chain is false."
+        },
+        "hkps.clockDecorations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Underline flip-flop write targets with a clock-domain color."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./tsconfig.json --noEmit",
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "test": "node --test dist-test/test/*.test.js",
+    "pretest": "tsc -p ./tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "web-tree-sitter": "^0.27.2"
+  }
+}
