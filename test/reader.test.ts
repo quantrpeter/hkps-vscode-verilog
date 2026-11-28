@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { analyzeFile } from "../src/analysis/diagnostics";
 import { connectionsFor } from "../src/analysis/connections";
+import { buildStructure } from "../src/analysis/structure";
 import { factsFor, hoverMarkdown } from "../src/analysis/facts";
 import { buildHierarchy } from "../src/analysis/hierarchy";
 import { createIndex, indexText, tops, upsertFile } from "../src/index/workspaceIndex";
@@ -122,6 +123,26 @@ test("direct flop to flop across clocks is only an info hint", async () => {
   assert.ok(diagnostics.some((item) => item.code === "possible-cdc" && item.severity === "info"));
   const qa = factsFor(file.modules[0], "q_a", false);
   assert.equal(qa.clock, "clk_a");
+});
+
+test("scanning a folder shows which component contains which and which wire joins them", async () => {
+  const index = createIndex();
+  const rtl = path.resolve(__dirname, "..", "..", "..", "verilator-examples", "4.ori", "rtl");
+  for (const name of fs.readdirSync(rtl).filter((item) => item.endsWith(".v"))) {
+    await upsertFile(index, path.join(rtl, name), fs.readFileSync(path.join(rtl, name), "utf8"));
+  }
+  const diagram = buildStructure(index);
+  assert.ok(diagram);
+  assert.equal(diagram?.top, "openmips");
+  const names = diagram?.parts.filter((part) => part.parentId === "top").map((part) => part.instName);
+  assert.deepEqual(names, ["pc_reg0", "if_id0", "id0", "regfile1", "id_ex0", "ex0", "ex_mem0", "mem0", "mem_wb0"]);
+  assert.ok(diagram?.parts.every((part) => part.parts.length === 0));
+  const pc = diagram?.wires.find((wire) => wire.signal === "pc");
+  assert.equal(pc?.fromPort, "pc");
+  assert.equal(pc?.toPort, "if_pc");
+  assert.match(pc?.fromId ?? "", /pc_reg0$/);
+  assert.match(pc?.toId ?? "", /if_id0$/);
+  assert.ok(diagram?.wires.some((wire) => wire.signal === "wb_wdata_i" && wire.fromPort === "wb_wdata" && wire.toPort === "wdata"));
 });
 
 test("clicking a signal lists wires it drives, wires that drive it, and possible port links", async () => {

@@ -32,6 +32,7 @@ Command Palette:
 - `HKPS: Trace Loads of Signal`
 - `HKPS: Explain Always Block`
 - `HKPS: Show FSM`
+- `HKPS: Show Component Structure` — scans the workspace `.v` files and shows which component contains which, and which wire connects which port. Click a component or a wire to jump to source.
 - `HKPS: Refresh Workspace Index`
 
 Settings:

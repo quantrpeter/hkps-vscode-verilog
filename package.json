@@ -86,6 +86,11 @@
         "category": "HKPS Verilog"
       },
       {
+        "command": "hkps.showStructure",
+        "title": "HKPS: Show Component Structure",
+        "category": "HKPS Verilog"
+      },
+      {
         "command": "hkps.refreshIndex",
         "title": "HKPS: Refresh Workspace Index",
         "category": "HKPS Verilog"

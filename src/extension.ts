@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { connectionsFor, type ConnectionReport, type SignalLink } from "./analysis/connections";
+import { buildStructure, structureJump, type StructureDiagram } from "./analysis/structure";
 import { analyzeFile } from "./analysis/diagnostics";
 import { definitionOf, factsAt, hoverMarkdown } from "./analysis/facts";
 import { buildHierarchy, type HierarchyNode } from "./analysis/hierarchy";
@@ -82,6 +83,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("hkps.showConnections", showConnections),
     vscode.commands.registerCommand("hkps.explainAlways", explainAlways),
     vscode.commands.registerCommand("hkps.showFsm", showFsm),
+    vscode.commands.registerCommand("hkps.showStructure", showStructure),
     vscode.commands.registerCommand("hkps.refreshIndex", async () => {
       await reindexAll();
       hierarchyProvider.refresh();
@@ -514,6 +516,90 @@ async function explainAlways(uri?: vscode.Uri, offset?: number): Promise<void> {
   if (analogyEnabled && block.analogy) lines.push(block.analogy);
   if (block.confidence === "low") lines.push("Low confidence. Do not treat this classification as a synthesis result.");
   vscode.window.showInformationMessage(lines.join(" "));
+}
+
+async function showStructure(): Promise<void> {
+  await reindexAll();
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const active = vscode.window.activeTextEditor?.document.uri.fsPath;
+  const preferred = active ? index.files.get(active)?.modules.find((module) => module.instances.length > 0)?.name : undefined;
+  const diagram = buildStructure(index, preferred);
+  if (!diagram) {
+    vscode.window.showInformationMessage(folder
+      ? `No instantiating module in ${folder}. Open a folder of Verilog files first.`
+      : "Open a folder of Verilog files first.");
+    return;
+  }
+  const panel = vscode.window.createWebviewPanel("hkps.structure", diagram.title, vscode.ViewColumn.Beside, { enableScripts: true });
+  panel.webview.html = structureHtml(diagram);
+  panel.webview.onDidReceiveMessage(async (message: { id?: string }) => {
+    if (!message.id) return;
+    const jump = structureJump(diagram, message.id);
+    if (!jump) return;
+    await reveal(jump.file, jump.span, jump.span.range.start, jump.span.range.end);
+  });
+}
+
+function structureHtml(diagram: StructureDiagram): string {
+  const byParent = new Map<string, StructureDiagram["parts"]>();
+  for (const part of diagram.parts) {
+    const list = byParent.get(part.parentId) ?? [];
+    list.push(part);
+    byParent.set(part.parentId, list);
+  }
+  const tree = (parentId: string, depth: number): string => (byParent.get(parentId) ?? []).map((part) => {
+    const children = tree(part.id, depth + 1);
+    const inside = part.parts.length
+      ? `<span class="inside">contains ${part.parts.length}</span>`
+      : `<span class="inside">leaf</span>`;
+    return `<li>
+      <button class="part" data-id="${escapeHtml(part.id)}" style="margin-left:${depth * 18}px">
+        <span class="name">${escapeHtml(part.instName)}</span>
+        <span class="kind">${escapeHtml(part.moduleName)}</span>
+        <span class="file">${escapeHtml(part.fileLabel)}</span>
+        ${inside}
+      </button>
+      ${children ? `<ul>${children}</ul>` : ""}
+    </li>`;
+  }).join("");
+  const label = (id: string, port: string): string => {
+    const part = diagram.parts.find((item) => item.id === id);
+    return part ? `${part.instName}.${port}` : `${id}.${port}`;
+  };
+  const wires = diagram.wires.map((wire) => `<button class="wire" data-id="${escapeHtml(wire.id)}">
+      <span class="signal">${escapeHtml(wire.signal)}</span>
+      <span class="ends">${escapeHtml(label(wire.fromId, wire.fromPort))} → ${escapeHtml(label(wire.toId, wire.toPort))}</span>
+    </button>`).join("") || `<p class="empty">No shared wire between these components.</p>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    body { margin: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: 13px/1.4 var(--vscode-font-family); }
+    header { padding: 14px 16px 8px; }
+    h1 { margin: 0; font-size: 18px; }
+    header p, footer, .file, .inside, .kind { color: var(--vscode-descriptionForeground); }
+    .board { display: grid; grid-template-columns: minmax(280px, 0.8fr) 1.2fr; gap: 16px; padding: 0 16px 16px; }
+    h2 { margin: 8px 0; font-size: 13px; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    button { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border, #888); background: transparent; color: inherit; cursor: pointer; font: inherit; }
+    button:hover { background: var(--vscode-list-hoverBackground); }
+    .name, .signal { font-family: var(--vscode-editor-font-family); }
+    .kind, .file, .inside, .ends { margin-left: 8px; }
+    .wire .signal { display: block; }
+    .wire .ends { display: block; margin: 2px 0 0; }
+    footer { padding: 0 16px 12px; }
+    @media (max-width: 800px) { .board { grid-template-columns: 1fr; } }
+  </style></head><body>
+    <header><h1>${escapeHtml(diagram.title)}</h1><p>${escapeHtml(diagram.subtitle)}</p></header>
+    <div class="board">
+      <section><h2>谁包含谁</h2><ul>${tree("top", 0)}</ul></section>
+      <section><h2>哪条线连接谁</h2>${wires}</section>
+    </div>
+    <footer>${escapeHtml(diagram.note)}</footer>
+    <script>
+      const vscode = acquireVsCodeApi();
+      for (const node of document.querySelectorAll("[data-id]")) {
+        node.addEventListener("click", () => vscode.postMessage({ id: node.getAttribute("data-id") }));
+      }
+    </script>
+  </body></html>`;
 }
 
 async function showFsm(uri?: vscode.Uri, offset?: number): Promise<void> {
