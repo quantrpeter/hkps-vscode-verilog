@@ -541,63 +541,149 @@ async function showStructure(): Promise<void> {
 }
 
 function structureHtml(diagram: StructureDiagram): string {
-  const byParent = new Map<string, StructureDiagram["parts"]>();
-  for (const part of diagram.parts) {
-    const list = byParent.get(part.parentId) ?? [];
-    list.push(part);
-    byParent.set(part.parentId, list);
-  }
-  const tree = (parentId: string, depth: number): string => (byParent.get(parentId) ?? []).map((part) => {
-    const children = tree(part.id, depth + 1);
-    const inside = part.parts.length
-      ? `<span class="inside">contains ${part.parts.length}</span>`
-      : `<span class="inside">leaf</span>`;
-    return `<li>
-      <button class="part" data-id="${escapeHtml(part.id)}" style="margin-left:${depth * 18}px">
-        <span class="name">${escapeHtml(part.instName)}</span>
-        <span class="kind">${escapeHtml(part.moduleName)}</span>
-        <span class="file">${escapeHtml(part.fileLabel)}</span>
-        ${inside}
-      </button>
-      ${children ? `<ul>${children}</ul>` : ""}
-    </li>`;
-  }).join("");
-  const label = (id: string, port: string): string => {
-    const part = diagram.parts.find((item) => item.id === id);
-    return part ? `${part.instName}.${port}` : `${id}.${port}`;
-  };
-  const wires = diagram.wires.map((wire) => `<button class="wire" data-id="${escapeHtml(wire.id)}">
-      <span class="signal">${escapeHtml(wire.signal)}</span>
-      <span class="ends">${escapeHtml(label(wire.fromId, wire.fromPort))} → ${escapeHtml(label(wire.toId, wire.toPort))}</span>
-    </button>`).join("") || `<p class="empty">No shared wire between these components.</p>`;
+  const payload = JSON.stringify({
+    parts: diagram.parts.map((part) => ({
+      id: part.id,
+      instName: part.instName,
+      moduleName: part.moduleName,
+      fileLabel: part.fileLabel,
+      parentId: part.parentId,
+    })),
+    wires: diagram.wires.map((wire) => ({
+      id: wire.id,
+      signal: wire.signal,
+      fromId: wire.fromId,
+      toId: wire.toId,
+    })),
+  }).replace(/</g, "\\u003c");
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
     body { margin: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: 13px/1.4 var(--vscode-font-family); }
-    header { padding: 14px 16px 8px; }
+    header, footer { padding: 12px 16px; }
     h1 { margin: 0; font-size: 18px; }
-    header p, footer, .file, .inside, .kind { color: var(--vscode-descriptionForeground); }
-    .board { display: grid; grid-template-columns: minmax(280px, 0.8fr) 1.2fr; gap: 16px; padding: 0 16px 16px; }
-    h2 { margin: 8px 0; font-size: 13px; }
-    ul { list-style: none; margin: 0; padding: 0; }
-    button { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border, #888); background: transparent; color: inherit; cursor: pointer; font: inherit; }
-    button:hover { background: var(--vscode-list-hoverBackground); }
-    .name, .signal { font-family: var(--vscode-editor-font-family); }
-    .kind, .file, .inside, .ends { margin-left: 8px; }
-    .wire .signal { display: block; }
-    .wire .ends { display: block; margin: 2px 0 0; }
-    footer { padding: 0 16px 12px; }
-    @media (max-width: 800px) { .board { grid-template-columns: 1fr; } }
+    header p, footer { color: var(--vscode-descriptionForeground); margin: 4px 0 0; }
+    svg { display: block; width: 100%; height: calc(100vh - 92px); min-height: 420px; }
+    .box { fill: var(--vscode-editor-background); stroke: var(--vscode-foreground); cursor: pointer; }
+    .box:hover, .box.on { stroke: var(--vscode-focusBorder, #3794ff); stroke-width: 2; }
+    .inst { font: 13px var(--vscode-editor-font-family); fill: var(--vscode-foreground); }
+    .mod { font: 11px var(--vscode-font-family); fill: var(--vscode-descriptionForeground); }
+    .net { fill: none; stroke: #3c78b4; stroke-width: 1.5; cursor: pointer; }
+    .net.clock { stroke: #b8883a; }
+    .net:hover, .net.on { stroke-width: 3; }
+    .tag { font: 11px var(--vscode-editor-font-family); fill: var(--vscode-descriptionForeground); }
   </style></head><body>
     <header><h1>${escapeHtml(diagram.title)}</h1><p>${escapeHtml(diagram.subtitle)}</p></header>
-    <div class="board">
-      <section><h2>谁包含谁</h2><ul>${tree("top", 0)}</ul></section>
-      <section><h2>哪条线连接谁</h2>${wires}</section>
-    </div>
+    <svg id="graph" role="img" aria-label="Module connection graph"></svg>
     <footer>${escapeHtml(diagram.note)}</footer>
     <script>
       const vscode = acquireVsCodeApi();
-      for (const node of document.querySelectorAll("[data-id]")) {
-        node.addEventListener("click", () => vscode.postMessage({ id: node.getAttribute("data-id") }));
+      const data = ${payload};
+      const svg = document.getElementById("graph");
+      const ns = "http://www.w3.org/2000/svg";
+      const boxW = 168;
+      const boxH = 54;
+      const gapX = 84;
+      const gapY = 36;
+      const byParent = new Map();
+      for (const part of data.parts) {
+        const list = byParent.get(part.parentId) || [];
+        list.push(part);
+        byParent.set(part.parentId, list);
       }
+      const rows = [];
+      const queued = new Set();
+      function addRow(parentId) {
+        if (queued.has(parentId)) return;
+        const kids = byParent.get(parentId);
+        if (!kids || !kids.length) return;
+        queued.add(parentId);
+        rows.push(kids);
+      }
+      addRow("top");
+      for (const part of data.parts) addRow(part.id);
+      const pos = new Map();
+      let maxCols = 1;
+      rows.forEach((row, rowIndex) => {
+        maxCols = Math.max(maxCols, row.length);
+        row.forEach((part, index) => {
+          pos.set(part.id, {
+            x: 36 + index * (boxW + gapX),
+            y: 24 + rowIndex * (boxH + gapY + 18),
+          });
+        });
+      });
+      const width = 72 + maxCols * (boxW + gapX);
+      const height = 48 + rows.length * (boxH + gapY + 18);
+      svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+      function el(name, attrs) {
+        const node = document.createElementNS(ns, name);
+        for (const key of Object.keys(attrs)) node.setAttribute(key, attrs[key]);
+        return node;
+      }
+      const seen = new Set();
+      const pairOffset = new Map();
+      for (const wire of data.wires) {
+        const a = pos.get(wire.fromId);
+        const b = pos.get(wire.toId);
+        if (!a || !b) continue;
+        const pair = [wire.fromId, wire.toId].sort().join("|");
+        if (seen.has(pair + wire.signal)) continue;
+        seen.add(pair + wire.signal);
+        const slot = pairOffset.get(pair) || 0;
+        pairOffset.set(pair, slot + 1);
+        const sameRow = a.y === b.y;
+        const left = a.x <= b.x ? a : b;
+        const right = a.x <= b.x ? b : a;
+        const shift = (slot - 1) * 8;
+        let x1, y1, x2, y2, d;
+        if (sameRow) {
+          x1 = left.x + boxW;
+          y1 = left.y + boxH / 2 + shift;
+          x2 = right.x;
+          y2 = right.y + boxH / 2 + shift;
+          const bend = Math.max(28, (x2 - x1) / 2);
+          d = "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + (y1 - 18 - shift) + ", " + (x2 - bend) + " " + (y2 - 18 - shift) + ", " + x2 + " " + y2;
+        } else {
+          const upper = a.y < b.y ? a : b;
+          const lower = a.y < b.y ? b : a;
+          x1 = upper.x + boxW / 2 + shift;
+          y1 = upper.y + boxH;
+          x2 = lower.x + boxW / 2 + shift;
+          y2 = lower.y;
+          const bend = Math.max(24, Math.abs(y2 - y1) / 3);
+          d = "M " + x1 + " " + y1 + " C " + x1 + " " + (y1 + bend) + ", " + x2 + " " + (y2 - bend) + ", " + x2 + " " + y2;
+        }
+        const path = el("path", {
+          d: d,
+          class: /^(clk|rst|clock|reset)/i.test(wire.signal) ? "net clock" : "net",
+        });
+        path.dataset.id = wire.id;
+        const title = el("title", {});
+        title.textContent = wire.signal + ": " + wire.fromId.split("/").pop() + " to " + wire.toId.split("/").pop();
+        path.appendChild(title);
+        svg.appendChild(path);
+        if (!/^(clk|rst|clock|reset)/i.test(wire.signal)) {
+          const label = el("text", { x: (x1 + x2) / 2 + 6, y: (y1 + y2) / 2, class: "tag" });
+          label.textContent = wire.signal;
+          svg.appendChild(label);
+        }
+      }
+      for (const part of data.parts) {
+        const at = pos.get(part.id);
+        const group = el("g", {});
+        group.dataset.id = part.id;
+        group.appendChild(el("rect", { x: at.x, y: at.y, width: boxW, height: boxH, rx: 2, class: "box" }));
+        const name = el("text", { x: at.x + 10, y: at.y + 22, class: "inst" });
+        name.textContent = part.instName;
+        const kind = el("text", { x: at.x + 10, y: at.y + 40, class: "mod" });
+        kind.textContent = part.moduleName;
+        group.append(name, kind);
+        svg.appendChild(group);
+      }
+      svg.addEventListener("click", (event) => {
+        const node = event.target.closest("[data-id]");
+        if (!node) return;
+        vscode.postMessage({ id: node.dataset.id });
+      });
     </script>
   </body></html>`;
 }

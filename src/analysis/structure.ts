@@ -54,13 +54,13 @@ export function buildStructure(index: WorkspaceIndex, preferredTop?: string): St
   walk(index, top, "top", parts, wires, new Set());
   if (parts.length === 0) return undefined;
   return {
-    title: `${top.name} 结构图`,
-    subtitle: "左边是谁包含谁。右边是这些零件用哪条线连在一起。",
+    title: `${top.name} component graph`,
+    subtitle: "Boxes are module instances. A line means they share a wire.",
     top: top.name,
     file: top.file,
     parts,
     wires,
-    note: "点击零件打开 module。点击连线跳到端口连接。clk / rst 也画出来。",
+    note: "Click a box to open that module. Click a line to jump to the port connection. Clock and reset wires are included.",
   };
 }
 
