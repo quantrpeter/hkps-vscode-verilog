@@ -631,69 +631,98 @@ function connectionEmptyHtml(): string {
 }
 
 function connectionHtml(report: ConnectionReport): string {
-  const groups: { kind: SignalLink["kind"]; title: string; note: string }[] = [
-    { kind: "driven-by", title: "Driven by", note: "writes this signal" },
-    { kind: "drives", title: "Drives", note: "this signal writes them" },
-    { kind: "maybe", title: "May connect", note: "through a port, not elaborated" },
-  ];
-  const columns = groups.map((group) => {
-    const items = report.links
-      .map((link, index) => ({ link, index }))
-      .filter((item) => item.link.kind === group.kind);
-    const rows = items.length
-      ? items.map((item) => `<button class="wire ${group.kind}" data-index="${item.index}">
-          <span class="name">${escapeHtml(item.link.other)}</span>
-          <span class="via">${escapeHtml(item.link.via)}</span>
-          <span class="where">${escapeHtml(path.basename(item.link.file))}:${item.link.span.start.line + 1}</span>
-        </button>`).join("")
-      : `<p class="empty">None in this module.</p>`;
-    return `<section class="${group.kind}"><h2>${group.title}</h2><p class="note">${group.note}</p>${rows}</section>`;
-  }).join(`<div class="spine" aria-hidden="true"></div>`);
-  const empty = report.links.length === 0
-    ? `<p class="empty wide">No other signal is connected in this syntax index. It may be unused, or the link is inside an unresolved generate.</p>`
-    : "";
+  const indexed = report.links.map((link, index) => ({ link, index }));
+  const drivenBy = indexed.filter((item) => item.link.kind === "driven-by");
+  const drives = indexed.filter((item) => item.link.kind === "drives");
+  const maybe = indexed.filter((item) => item.link.kind === "maybe");
+  const card = (item: { link: SignalLink; index: number }, tone: string, action: string) => {
+    const where = `${path.basename(item.link.file)}:${item.link.span.start.line + 1}`;
+    return `<article class="card ${tone}">
+      <button class="jump" data-index="${item.index}">
+        <span class="name">${escapeHtml(item.link.other)}</span>
+        <span class="via">${escapeHtml(item.link.via)}</span>
+        <span class="where">${escapeHtml(where)}</span>
+      </button>
+      <button class="go" data-index="${item.index}">${action}</button>
+    </article>`;
+  };
+  const column = (title: string, items: { link: SignalLink; index: number }[], tone: string, action: string) => `
+    <section>
+      <h2>${title}</h2>
+      ${items.length ? items.map((item) => card(item, tone, action)).join("") : `<p class="empty">None</p>`}
+    </section>`;
+  const tableRows = report.links.length
+    ? [...new Set(report.links.map((link) => link.other))].sort().map((other) => {
+        const related = report.links.filter((link) => link.other === other);
+        const drivers = related.filter((link) => link.kind === "driven-by").length;
+        const loads = related.filter((link) => link.kind === "drives").length;
+        const first = indexed.find((item) => item.link.other === other);
+        return `<tr data-index="${first?.index ?? -1}"><td>${escapeHtml(other)}</td><td>${drivers}</td><td>${loads}</td></tr>`;
+      }).join("")
+    : `<tr><td colspan="3">No connections</td></tr>`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
     :root {
-      --paper: var(--vscode-editor-background);
       --ink: var(--vscode-foreground);
       --muted: var(--vscode-descriptionForeground);
-      --line: var(--vscode-panel-border, rgba(127,127,127,.35));
-      --driven: #3d8f78;
-      --drives: #3c78b4;
-      --maybe: #b8883a;
+      --line: var(--vscode-panel-border, rgba(127,127,127,.28));
+      --card: var(--vscode-editor-background);
+      --chip: var(--vscode-badge-background, rgba(127,127,127,.16));
+      --driven: #3fa36a;
+      --drives: #4c8dff;
+      --maybe: #c4923a;
     }
-    body { margin: 0; color: var(--ink); background: var(--vscode-sideBar-background, var(--paper)); font: 12px/1.4 var(--vscode-font-family); }
-    header { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 4px; }
-    h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.03em; }
-    .module { color: var(--muted); font-family: var(--vscode-editor-font-family); }
-    .counts { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .board { display: block; padding: 4px 10px 12px; }
-    section { min-width: 0; }
-    h2 { margin: 8px 4px; font-size: 13px; font-weight: 650; }
-    .note, .empty, .where, .via { color: var(--muted); }
-    .note { margin: 0 4px 8px; }
-    .spine { display: none; }
-    button.wire { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 10px; border: 1px solid var(--line); border-left-width: 3px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
-    button.wire:hover, button.wire:focus-visible { background: var(--vscode-list-hoverBackground); outline: 1px solid var(--vscode-focusBorder); }
-    .driven-by button { border-left-color: var(--driven); }
-    .drives button { border-left-color: var(--drives); }
-    .maybe button { border-left-color: var(--maybe); border-left-style: dashed; }
-    .name { display: block; font-family: var(--vscode-editor-font-family); font-size: 13px; }
-    .via, .where { display: block; margin-top: 2px; }
-    .empty { margin: 8px 4px; }
-    .wide { grid-column: 1 / -1; }
-    @media (max-width: 720px) { .board { grid-template-columns: 1fr; } .spine { display: none; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--vscode-sideBar-background, var(--vscode-editor-background)); font: 13px/1.4 var(--vscode-font-family); }
+    .top { display: flex; align-items: center; gap: 8px; padding: 14px 16px 0; }
+    .glyph { width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 6px; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+    .kind { font-weight: 650; }
+    .chip { margin-left: 2px; padding: 1px 8px; border-radius: 999px; background: #d9f5e4; color: #1d7a45; font-size: 12px; font-weight: 600; }
+    h1 { margin: 6px 16px 0; font-size: 28px; font-weight: 650; letter-spacing: -0.03em; }
+    .module { margin-left: 8px; color: var(--muted); font-size: 14px; font-weight: 500; }
+    .meta { display: flex; align-items: center; gap: 8px; margin: 10px 16px 0; color: var(--muted); }
+    .pill { padding: 3px 8px; border-radius: 999px; background: #d9e6f5; color: #1d4d7a;  }
+    .tabs { display: flex; gap: 18px; margin: 18px 16px 0; border-bottom: 1px solid var(--line); }
+    .tabs span { padding: 0 0 8px; color: var(--muted); }
+    .tabs .on { color: var(--ink); font-weight: 650; border-bottom: 2px solid var(--vscode-focusBorder, var(--ink)); }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px; }
+    h2 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+    .card { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 12px; margin: 0 0 8px; }
+    .card.driven { border-color: var(--driven); }
+    .card.loads { border-color: var(--drives); }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button.jump { display: block; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; }
+    .name { display: block; font-family: var(--vscode-editor-font-family); font-size: 15px; font-weight: 650; }
+    .via, .where, .empty { display: block; margin-top: 3px; color: var(--muted); }
+    button.go { margin-top: 12px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; }
+    button.go:hover, button.jump:hover .name, tr:hover td { color: var(--vscode-textLink-foreground, var(--drives)); }
+    .maybe-block { padding: 0 16px 8px; }
+    .maybe-block h2 { color: var(--maybe); }
+    table { width: calc(100% - 32px); margin: 8px 16px 20px; border: 1px solid var(--line); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+    caption { caption-side: top; text-align: left; font-weight: 650; padding: 10px 12px; }
+    th, td { padding: 8px 12px; border-top: 1px solid var(--line); text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    td:nth-child(n+2), th:nth-child(n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+    tr[data-index] { cursor: pointer; }
+    @media (max-width: 560px) { .pair { grid-template-columns: 1fr; } h1 { font-size: 22px; } }
   </style></head><body>
-    <header>
-      <h1>${escapeHtml(report.name)}</h1>
-      <span class="module">${escapeHtml(report.module)}</span>
-      <span class="counts">${report.links.length} link${report.links.length === 1 ? "" : "s"}</span>
-    </header>
-    <div class="board">${empty || columns}</div>
+    <div class="top"><span class="glyph"></></span><span class="kind">${escapeHtml(report.name)}</span><span class="chip">Signal</span></div>
+    <h1>${escapeHtml(report.name)} <span class="module">${escapeHtml(report.module)}</span></h1>
+    <div class="meta"><span class="glyph">▤</span><span>${escapeHtml(report.module)} → ${escapeHtml(report.name)}</span><span class="pill">${report.links.length} link${report.links.length === 1 ? "" : "s"}</span></div>
+    <div class="tabs"><span class="on">Connections</span><span>Drivers / Loads</span></div>
+    <div class="pair">
+      ${column("Driven by", drivenBy, "driven", "Go to Driver")}
+      ${column("Drives", drives, "loads", "Go to Load")}
+    </div>
+    <div class="maybe-block"><h2>May connect</h2>${maybe.length ? maybe.map((item) => card(item, "maybe", "Inspect")).join("") : `<p class="empty">None</p>`}</div>
+    <table>
+      <caption>Signal Drivers / Loads</caption>
+      <thead><tr><th>Signal</th><th>Drivers</th><th>Loads</th></tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table>
     <script>
       const vscode = acquireVsCodeApi();
-      for (const button of document.querySelectorAll("button.wire")) {
-        button.addEventListener("click", () => vscode.postMessage({ index: Number(button.dataset.index) }));
+      for (const node of document.querySelectorAll("[data-index]")) {
+        node.addEventListener("click", () => vscode.postMessage({ index: Number(node.dataset.index) }));
       }
     </script>
   </body></html>`;
