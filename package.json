@@ -2,7 +2,7 @@
   "name": "hkps-vscode-verilog",
   "displayName": "HKPS Verilog Reader",
   "description": "A reading coach for Verilog: hierarchy, drivers, always-block meaning, and FSMs for programmers learning hardware.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "hongkongprogrammingsociety",
   "license": "Apache-2.0",
   "engines": {
@@ -106,10 +106,6 @@
           "id": "hkps.connections",
           "type": "webview",
           "name": "Signal Net"
-        },
-        {
-          "id": "hkps.signals",
-          "name": "Signal Drivers / Loads"
         }
       ]
     },
@@ -137,13 +133,7 @@
           "group": "navigation"
         }
       ],
-      "view/item/context": [
-        {
-          "command": "hkps.traceDrivers",
-          "when": "view == hkps.signals && viewItem == signal",
-          "group": "navigation"
-        }
-      ]
+      "view/item/context": []
     },
     "configuration": {
       "title": "HKPS Verilog Reader",

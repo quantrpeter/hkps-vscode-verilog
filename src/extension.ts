@@ -49,13 +49,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   const hierarchyProvider = new HierarchyProvider();
-  const signalProvider = new SignalProvider();
   const connectionView = vscode.window.registerWebviewViewProvider("hkps.connections", connectionViewProvider, {
     webviewOptions: { retainContextWhenHidden: true },
   });
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider("hkps.hierarchy", hierarchyProvider),
-    vscode.window.registerTreeDataProvider("hkps.signals", signalProvider),
     connectionView
   );
 
@@ -87,24 +85,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("hkps.refreshIndex", async () => {
       await reindexAll();
       hierarchyProvider.refresh();
-      signalProvider.refresh();
     }),
     vscode.commands.registerCommand("hkps.revealSpan", async (file: string, start: number, end: number) => {
       await reveal(file, { start: offsetPoint(start), end: offsetPoint(end), range: { start, end } }, start, end);
     }),
     vscode.workspace.onDidOpenTextDocument((document) => {
-      void indexDocument(document).then(() => refreshViews(hierarchyProvider, signalProvider, document));
+      void indexDocument(document).then(() => hierarchyProvider.refresh());
     }),
-    vscode.workspace.onDidSaveTextDocument((document) => { void indexDocument(document).then(() => refreshViews(hierarchyProvider, signalProvider, document)); }),
+    vscode.workspace.onDidSaveTextDocument(() => { hierarchyProvider.refresh(); }),
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (!isVerilog(event.document)) return;
-      void indexDocument(event.document).then(() => refreshViews(hierarchyProvider, signalProvider, event.document));
+      void indexDocument(event.document).then(() => hierarchyProvider.refresh());
     }),
     vscode.window.onDidChangeActiveTextEditor((editor) => {
-      if (editor) {
-        signalProvider.setDocument(editor.document);
-        decorate(editor);
-      }
+      if (editor) decorate(editor);
     }),
     vscode.window.onDidChangeTextEditorSelection((event) => {
       if (event.kind === vscode.TextEditorSelectionChangeKind.Mouse) {
@@ -115,10 +109,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   await reindexAll();
   hierarchyProvider.refresh();
-  if (vscode.window.activeTextEditor) {
-    signalProvider.setDocument(vscode.window.activeTextEditor.document);
-    decorate(vscode.window.activeTextEditor);
-  }
+  if (vscode.window.activeTextEditor) decorate(vscode.window.activeTextEditor);
 }
 
 export function deactivate(): void {
@@ -208,10 +199,6 @@ function decorate(editor: vscode.TextEditor): void {
   editor.setDecorations(inactiveDecoration, inactive);
 }
 
-function refreshViews(hierarchy: HierarchyProvider, signals: SignalProvider, document: vscode.TextDocument): void {
-  hierarchy.refresh();
-  signals.setDocument(document);
-}
 
 class ReaderHover implements vscode.HoverProvider {
   provideHover(document: vscode.TextDocument, position: vscode.Position): vscode.Hover | undefined {
@@ -321,58 +308,6 @@ class HierarchyProvider implements vscode.TreeDataProvider<HierarchyNode> {
     if (indexError && !element) return [];
     if (!element) return buildHierarchy(index);
     return element.children;
-  }
-}
-
-class SignalItem extends vscode.TreeItem {
-  constructor(
-    label: string,
-    description: string,
-    readonly file: string,
-    readonly start: number,
-    readonly end: number
-  ) {
-    super(label, vscode.TreeItemCollapsibleState.None);
-    this.description = description;
-    this.contextValue = "signal";
-    this.command = { command: "hkps.revealSpan", title: "Open", arguments: [file, start, end] };
-  }
-}
-
-class SignalProvider implements vscode.TreeDataProvider<SignalItem> {
-  private emitter = new vscode.EventEmitter<SignalItem | undefined>();
-  readonly onDidChangeTreeData = this.emitter.event;
-  private document: vscode.TextDocument | undefined;
-  refresh(): void { this.emitter.fire(undefined); }
-  setDocument(document: vscode.TextDocument): void {
-    this.document = document;
-    this.refresh();
-  }
-  getTreeItem(element: SignalItem): vscode.TreeItem { return element; }
-  getChildren(): SignalItem[] {
-    const document = this.document ?? vscode.window.activeTextEditor?.document;
-    if (indexError) return [new SignalItem("Index failed", indexError, document?.uri.fsPath ?? "", 0, 0)];
-    if (!document) return [];
-    const model = index.files.get(document.uri.fsPath);
-    if (!model) return [new SignalItem("Not indexed", "Run HKPS: Refresh Workspace Index", document.uri.fsPath, 0, 0)];
-    const editor = vscode.window.activeTextEditor;
-    const offset = editor ? document.offsetAt(editor.selection.active) : 0;
-    const module = moduleAt(model, offset) ?? model.modules[0];
-    if (!module) return [];
-    const items: SignalItem[] = [];
-    const names = [...module.ports, ...module.nets];
-    for (const net of names) {
-      const facts = factsAt(model, index, net.nameSpan.range.start + 1, false);
-      if (!facts) continue;
-      items.push(new SignalItem(
-        net.name,
-        `${facts.drivers.length} drivers, ${facts.loads.length} loads${facts.clock ? " @" + facts.clock : ""}`,
-        document.uri.fsPath,
-        net.nameSpan.range.start,
-        net.nameSpan.range.end
-      ));
-    }
-    return items;
   }
 }
 
@@ -561,7 +496,12 @@ function structureHtml(diagram: StructureDiagram): string {
     header, footer { padding: 12px 16px; }
     h1 { margin: 0; font-size: 18px; }
     header p, footer { color: var(--vscode-descriptionForeground); margin: 4px 0 0; }
-    svg { display: block; width: 100%; height: calc(100vh - 92px); min-height: 420px; }
+    .bar { display: flex; gap: 6px; align-items: center; padding: 0 16px 8px; }
+    .bar button { padding: 3px 10px; border: 1px solid var(--vscode-panel-border, #888); background: transparent; color: inherit; cursor: pointer; font: inherit; }
+    .bar button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+    #pct { min-width: 48px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+    .stage { height: calc(100vh - 132px); min-height: 360px; overflow: auto; }
+    svg { display: block; transform-origin: 0 0; }
     .box { fill: var(--vscode-editor-background); stroke: var(--vscode-foreground); cursor: pointer; }
     .box:hover, .box.on { stroke: var(--vscode-focusBorder, #3794ff); stroke-width: 2; }
     .inst { font: 13px var(--vscode-editor-font-family); fill: var(--vscode-foreground); }
@@ -569,10 +509,16 @@ function structureHtml(diagram: StructureDiagram): string {
     .net { fill: none; stroke: #3c78b4; stroke-width: 1.5; cursor: pointer; }
     .net.clock { stroke: #b8883a; }
     .net:hover, .net.on { stroke-width: 3; }
-    .tag { font: 11px var(--vscode-editor-font-family); fill: var(--vscode-descriptionForeground); }
+    .tag { font: 11px var(--vscode-editor-font-family); fill: var(--vscode-foreground); }
   </style></head><body>
     <header><h1>${escapeHtml(diagram.title)}</h1><p>${escapeHtml(diagram.subtitle)}</p></header>
-    <svg id="graph" role="img" aria-label="Module connection graph"></svg>
+    <div class="bar">
+      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" id="zoom-reset">100%</button>
+      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      <span id="pct">100%</span>
+    </div>
+    <div class="stage"><svg id="graph" role="img" aria-label="Module connection graph"></svg></div>
     <footer>${escapeHtml(diagram.note)}</footer>
     <script>
       const vscode = acquireVsCodeApi();
@@ -580,101 +526,247 @@ function structureHtml(diagram: StructureDiagram): string {
       const svg = document.getElementById("graph");
       const ns = "http://www.w3.org/2000/svg";
       const boxW = 168;
-      const boxH = 54;
-      const gapX = 84;
-      const gapY = 36;
+      const lane = 20;
+      const head = 44;
+      const pad = 28;
       const byParent = new Map();
       for (const part of data.parts) {
         const list = byParent.get(part.parentId) || [];
         list.push(part);
         byParent.set(part.parentId, list);
       }
-      const rows = [];
-      const queued = new Set();
-      function addRow(parentId) {
-        if (queued.has(parentId)) return;
-        const kids = byParent.get(parentId);
-        if (!kids || !kids.length) return;
-        queued.add(parentId);
-        rows.push(kids);
+      const parentOf = new Map(data.parts.map((part) => [part.id, part.parentId]));
+      function isClock(signal) {
+        return /^(clk|rst|clock|reset)/i.test(signal);
       }
-      addRow("top");
-      for (const part of data.parts) addRow(part.id);
+      const links = [];
+      const seen = new Set();
+      for (const wire of data.wires) {
+        if (parentOf.get(wire.fromId) !== parentOf.get(wire.toId)) continue;
+        const key = [wire.fromId, wire.toId].sort().join(">") + ":" + wire.signal;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        links.push(wire);
+      }
+      function span(wire) {
+        const kids = byParent.get(parentOf.get(wire.fromId)) || [];
+        const left = kids.findIndex((part) => part.id === wire.fromId);
+        const right = kids.findIndex((part) => part.id === wire.toId);
+        if (left < 0 || right < 0) return 0;
+        return Math.abs(left - right);
+      }
+      function neighbors(wire) {
+        return span(wire) === 1;
+      }
+      const degree = new Map();
+      const skipCount = new Map();
+      const countedSkips = new Set();
+      for (const wire of links) {
+        if (isClock(wire.signal)) continue;
+        if (!neighbors(wire)) {
+          if (span(wire) < 2) continue;
+          const kids = byParent.get(parentOf.get(wire.fromId)) || [];
+          const left = kids.findIndex((part) => part.id === wire.fromId);
+          const right = kids.findIndex((part) => part.id === wire.toId);
+          const key = parentOf.get(wire.fromId) + ":" + wire.signal + ":" + Math.min(left, right) + ">" + Math.max(left, right);
+          if (!countedSkips.has(key)) {
+            countedSkips.add(key);
+            const parent = parentOf.get(wire.fromId);
+            skipCount.set(parent, (skipCount.get(parent) || 0) + 1);
+          }
+          continue;
+        }
+        degree.set(wire.fromId, (degree.get(wire.fromId) || 0) + 1);
+        degree.set(wire.toId, (degree.get(wire.toId) || 0) + 1);
+      }
+      function boxHeight(part) {
+        return head + Math.max(2, degree.get(part.id) || 2) * lane + 14;
+      }
       const pos = new Map();
-      let maxCols = 1;
-      rows.forEach((row, rowIndex) => {
-        maxCols = Math.max(maxCols, row.length);
-        row.forEach((part, index) => {
-          pos.set(part.id, {
-            x: 36 + index * (boxW + gapX),
-            y: 24 + rowIndex * (boxH + gapY + 18),
-          });
+      let width = 80;
+      let height = 48;
+      function place(parentId, originX, originY) {
+        const kids = byParent.get(parentId) || [];
+        if (!kids.length) return { w: 0, h: 0 };
+        const heights = kids.map(boxHeight);
+        const rowH = Math.max(...heights);
+        const clocks = new Set(links.filter((wire) => isClock(wire.signal)
+          && parentOf.get(wire.fromId) === parentId).map((wire) => wire.signal));
+        let x = originX;
+        kids.forEach((part, index) => {
+          pos.set(part.id, { x, y: originY, h: heights[index], rowH });
+          const names = new Set();
+          if (index < kids.length - 1) {
+            for (const wire of links) {
+              if (isClock(wire.signal)) continue;
+              const hits = (wire.fromId === kids[index].id && wire.toId === kids[index + 1].id)
+                || (wire.fromId === kids[index + 1].id && wire.toId === kids[index].id);
+              if (hits) names.add(wire.signal);
+            }
+          }
+          const longest = [...names].reduce((best, signal) => Math.max(best, signal.length), 1);
+          const gap = index < kids.length - 1 ? Math.max(136, longest * 7.2 + 36) : 0;
+          x += boxW + gap;
         });
-      });
-      const width = 72 + maxCols * (boxW + gapX);
-      const height = 48 + rows.length * (boxH + gapY + 18);
+        const rowW = x - originX;
+        const skirt = clocks.size * lane + (skipCount.get(parentId) || 0) * lane + 40;
+        let below = originY + rowH + skirt;
+        let childW = 0;
+        for (const part of kids) {
+          const nested = place(part.id, originX, below);
+          if (!nested.h) continue;
+          below += nested.h + 28;
+          childW = Math.max(childW, nested.w);
+        }
+        const w = Math.max(rowW, childW);
+        const h = below - originY;
+        width = Math.max(width, originX + w + pad);
+        height = Math.max(height, originY + h + pad);
+        return { w, h };
+      }
+      place("top", pad, 24);
       svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+      svg.style.width = width + "px";
+      svg.style.height = height + "px";
+      let scale = 1;
+      const pct = document.getElementById("pct");
+      function applyZoom(next) {
+        scale = Math.min(4, Math.max(0.25, next));
+        svg.style.transform = "scale(" + scale + ")";
+        pct.textContent = Math.round(scale * 100) + "%";
+      }
+      document.getElementById("zoom-in").addEventListener("click", () => applyZoom(scale * 1.25));
+      document.getElementById("zoom-out").addEventListener("click", () => applyZoom(scale / 1.25));
+      document.getElementById("zoom-reset").addEventListener("click", () => applyZoom(1));
+      document.querySelector(".stage").addEventListener("wheel", (event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        applyZoom(scale * (event.deltaY < 0 ? 1.1 : 0.9));
+      }, { passive: false });
       function el(name, attrs) {
         const node = document.createElementNS(ns, name);
         for (const key of Object.keys(attrs)) node.setAttribute(key, attrs[key]);
         return node;
       }
-      const seen = new Set();
-      const pairOffset = new Map();
-      for (const wire of data.wires) {
-        const a = pos.get(wire.fromId);
-        const b = pos.get(wire.toId);
-        if (!a || !b) continue;
-        const pair = [wire.fromId, wire.toId].sort().join("|");
-        if (seen.has(pair + wire.signal)) continue;
-        seen.add(pair + wire.signal);
-        const slot = pairOffset.get(pair) || 0;
-        pairOffset.set(pair, slot + 1);
-        const sameRow = a.y === b.y;
-        const left = a.x <= b.x ? a : b;
-        const right = a.x <= b.x ? b : a;
-        const shift = (slot - 1) * 8;
-        let x1, y1, x2, y2, d;
-        if (sameRow) {
-          x1 = left.x + boxW;
-          y1 = left.y + boxH / 2 + shift;
-          x2 = right.x;
-          y2 = right.y + boxH / 2 + shift;
-          const bend = Math.max(28, (x2 - x1) / 2);
-          d = "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + (y1 - 18 - shift) + ", " + (x2 - bend) + " " + (y2 - 18 - shift) + ", " + x2 + " " + y2;
-        } else {
-          const upper = a.y < b.y ? a : b;
-          const lower = a.y < b.y ? b : a;
-          x1 = upper.x + boxW / 2 + shift;
-          y1 = upper.y + boxH;
-          x2 = lower.x + boxW / 2 + shift;
-          y2 = lower.y;
-          const bend = Math.max(24, Math.abs(y2 - y1) / 3);
-          d = "M " + x1 + " " + y1 + " C " + x1 + " " + (y1 + bend) + ", " + x2 + " " + (y2 - bend) + ", " + x2 + " " + y2;
-        }
+      function addWire(wire, d, labelX, labelY, anchor) {
         const path = el("path", {
           d: d,
-          class: /^(clk|rst|clock|reset)/i.test(wire.signal) ? "net clock" : "net",
+          class: isClock(wire.signal) ? "net clock" : "net",
         });
         path.dataset.id = wire.id;
         const title = el("title", {});
-        title.textContent = wire.signal + ": " + wire.fromId.split("/").pop() + " to " + wire.toId.split("/").pop();
+        title.textContent = wire.signal;
         path.appendChild(title);
         svg.appendChild(path);
-        if (!/^(clk|rst|clock|reset)/i.test(wire.signal)) {
-          const label = el("text", { x: (x1 + x2) / 2 + 6, y: (y1 + y2) / 2, class: "tag" });
-          label.textContent = wire.signal;
-          svg.appendChild(label);
+        const label = el("text", {
+          x: labelX,
+          y: labelY,
+          class: "tag",
+          "text-anchor": anchor || "middle",
+        });
+        label.textContent = wire.signal;
+        svg.appendChild(label);
+      }
+      const drawnParents = new Set();
+      for (const part of data.parts) drawnParents.add(part.parentId);
+      if (byParent.has("top")) drawnParents.add("top");
+      for (const parentId of drawnParents) {
+        const kids = byParent.get(parentId) || [];
+        for (let index = 0; index < kids.length - 1; index += 1) {
+          const left = pos.get(kids[index].id);
+          const right = pos.get(kids[index + 1].id);
+          if (!left || !right) continue;
+          const names = [];
+          const byName = new Map();
+          for (const wire of links) {
+            if (isClock(wire.signal)) continue;
+            const hits = (wire.fromId === kids[index].id && wire.toId === kids[index + 1].id)
+              || (wire.fromId === kids[index + 1].id && wire.toId === kids[index].id);
+            if (!hits || byName.has(wire.signal)) continue;
+            byName.set(wire.signal, wire);
+            names.push(wire.signal);
+          }
+          names.sort((a, b) => a.localeCompare(b));
+          names.forEach((signal, slot) => {
+            const y = left.y + head + slot * lane + lane / 2;
+            const x1 = left.x + boxW;
+            const x2 = right.x;
+            addWire(byName.get(signal), "M " + x1 + " " + y + " H " + x2, (x1 + x2) / 2, y - 4);
+          });
         }
+        const clockNames = [];
+        const clockWire = new Map();
+        const clockUsers = new Map();
+        for (const wire of links) {
+          if (!isClock(wire.signal) || parentOf.get(wire.fromId) !== parentId) continue;
+          if (!clockWire.has(wire.signal)) {
+            clockWire.set(wire.signal, wire);
+            clockNames.push(wire.signal);
+            clockUsers.set(wire.signal, new Set());
+          }
+          clockUsers.get(wire.signal).add(wire.fromId);
+          clockUsers.get(wire.signal).add(wire.toId);
+        }
+        clockNames.sort();
+        const row = pos.get(kids[0]?.id);
+        if (!row) continue;
+        clockNames.forEach((signal, slot) => {
+          const users = kids.filter((part) => clockUsers.get(signal).has(part.id));
+          if (users.length < 2) return;
+          const y = row.y + row.rowH + 18 + slot * lane;
+          const first = pos.get(users[0].id);
+          const last = pos.get(users[users.length - 1].id);
+          const x1 = first.x + 12;
+          const x2 = last.x + boxW - 12;
+          const ticks = users.map((part) => {
+            const at = pos.get(part.id);
+            const x = at.x + boxW / 2;
+            return "M " + x + " " + y + " V " + (at.y + at.h);
+          }).join(" ");
+          addWire(clockWire.get(signal), "M " + x1 + " " + y + " H " + x2 + " " + ticks, x1 - 8, y + 4, "end");
+        });
+        const jumps = [];
+        const seenJump = new Set();
+        for (const wire of links) {
+          if (isClock(wire.signal) || parentOf.get(wire.fromId) !== parentId || span(wire) < 2) continue;
+          const leftIndex = kids.findIndex((part) => part.id === wire.fromId);
+          const rightIndex = kids.findIndex((part) => part.id === wire.toId);
+          const lo = Math.min(leftIndex, rightIndex);
+          const hi = Math.max(leftIndex, rightIndex);
+          const key = lo + ">" + hi + ":" + wire.signal;
+          if (seenJump.has(key)) continue;
+          seenJump.add(key);
+          jumps.push({ wire, lo, hi });
+        }
+        jumps.sort((a, b) => a.lo - b.lo || a.hi - b.hi || a.wire.signal.localeCompare(b.wire.signal));
+        const busBottom = row.y + row.rowH + 18 + Math.max(0, clockNames.length - 1) * lane;
+        jumps.forEach((item, index) => {
+          const left = pos.get(kids[item.lo].id);
+          const right = pos.get(kids[item.hi].id);
+          const y = busBottom + 22 + index * lane;
+          const x1 = left.x + boxW + 14;
+          const x2 = right.x - 14;
+          const gapLeft = left.x + boxW + 28;
+          addWire(
+            item.wire,
+            "M " + (left.x + boxW) + " " + (left.y + left.h - 12) + " H " + x1
+              + " V " + y + " H " + x2
+              + " V " + (right.y + right.h - 12) + " H " + right.x,
+            gapLeft,
+            y + 4,
+            "start",
+          );
+        });
       }
       for (const part of data.parts) {
         const at = pos.get(part.id);
+        if (!at) continue;
         const group = el("g", {});
         group.dataset.id = part.id;
-        group.appendChild(el("rect", { x: at.x, y: at.y, width: boxW, height: boxH, rx: 2, class: "box" }));
-        const name = el("text", { x: at.x + 10, y: at.y + 22, class: "inst" });
+        group.appendChild(el("rect", { x: at.x, y: at.y, width: boxW, height: at.h, rx: 2, class: "box" }));
+        const name = el("text", { x: at.x + 10, y: at.y + 20, class: "inst" });
         name.textContent = part.instName;
-        const kind = el("text", { x: at.x + 10, y: at.y + 40, class: "mod" });
+        const kind = el("text", { x: at.x + 10, y: at.y + 36, class: "mod" });
         kind.textContent = part.moduleName;
         group.append(name, kind);
         svg.appendChild(group);
@@ -767,9 +859,6 @@ function connectionHtml(report: ConnectionReport): string {
     .module { margin-left: 8px; color: var(--muted); font-size: 14px; font-weight: 500; }
     .meta { display: flex; align-items: center; gap: 8px; margin: 10px 16px 0; color: var(--muted); }
     .pill { padding: 3px 8px; border-radius: 999px; background: #d9e6f5; color: #1d4d7a;  }
-    .tabs { display: flex; gap: 18px; margin: 18px 16px 0; border-bottom: 1px solid var(--line); }
-    .tabs span { padding: 0 0 8px; color: var(--muted); }
-    .tabs .on { color: var(--ink); font-weight: 650; border-bottom: 2px solid var(--vscode-focusBorder, var(--ink)); }
     .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px; }
     h2 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
     .card { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 12px; margin: 0 0 8px; }
@@ -794,7 +883,6 @@ function connectionHtml(report: ConnectionReport): string {
     <div class="top"><span class="glyph"></></span><span class="kind">${escapeHtml(report.name)}</span><span class="chip">Signal</span></div>
     <h1>${escapeHtml(report.name)} <span class="module">${escapeHtml(report.module)}</span></h1>
     <div class="meta"><span class="glyph">▤</span><span>${escapeHtml(report.module)} → ${escapeHtml(report.name)}</span><span class="pill">${report.links.length} link${report.links.length === 1 ? "" : "s"}</span></div>
-    <div class="tabs"><span class="on">Connections</span><span>Drivers / Loads</span></div>
     <div class="pair">
       ${column("Driven by", drivenBy, "driven", "Go to Driver")}
       ${column("Drives", drives, "loads", "Go to Load")}
