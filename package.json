@@ -2,21 +2,21 @@
   "name": "hkps-vscode-verilog",
   "displayName": "HKPS Verilog Reader",
   "description": "A reading coach for Verilog: hierarchy, drivers, always-block meaning, and FSMs for programmers learning hardware.",
-  "version": "0.1.9",
+  "version": "0.1.14",
   "publisher": "hongkongprogrammingsociety",
   "license": "Apache-2.0",
   "engines": {
     "vscode": "^1.85.0"
   },
-	"icon": "media/icon.png",
+  "icon": "media/icon.png",
   "author": {
     "name": "Peter",
     "email": "peter@hkprog.org",
     "url": "https://www.hkprog.org"
   },
-      "repository": {
-      "type": "git",
-      "url": "https://github.com/quantrpeter/hkps-vscode-verilog"
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/quantrpeter/hkps-vscode-verilog"
   },
   "categories": [
     "Programming Languages",
@@ -31,14 +31,26 @@
     "languages": [
       {
         "id": "verilog",
-        "aliases": ["Verilog", "verilog"],
-        "extensions": [".v", ".vh"],
+        "aliases": [
+          "Verilog",
+          "verilog"
+        ],
+        "extensions": [
+          ".v",
+          ".vh"
+        ],
         "configuration": "./language-configuration.json"
       },
       {
         "id": "systemverilog",
-        "aliases": ["SystemVerilog", "systemverilog"],
-        "extensions": [".sv", ".svh"],
+        "aliases": [
+          "SystemVerilog",
+          "systemverilog"
+        ],
+        "extensions": [
+          ".sv",
+          ".svh"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -147,7 +159,11 @@
           "type": "object",
           "default": {},
           "additionalProperties": {
-            "type": ["string", "number", "boolean"]
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
           },
           "markdownDescription": "Macros treated as defined for `` `ifdef `` fading. Example: `{ \"SYNTHESIS\": 1 }`. Undefined names are not defined. `` `else `` is active only when every preceding condition in the chain is false."
         },
@@ -164,7 +180,8 @@
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "test": "node --test dist-test/test/*.test.js",
-    "pretest": "tsc -p ./tsconfig.test.json"
+    "pretest": "tsc -p ./tsconfig.test.json",
+    "install": "npm version patch --no-git-tag-version && rm -fr *.vsix && npm run build && vsce package && \"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code\" --install-extension ./hkps-vscode-verilog-*.vsix --force"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
