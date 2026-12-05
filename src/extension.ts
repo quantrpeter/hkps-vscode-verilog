@@ -372,7 +372,6 @@ class ConnectionViewProvider implements vscode.WebviewViewProvider {
   show(report: ConnectionReport): void {
     this.report = report;
     if (this.view) {
-      this.view.show?.(true);
       this.view.webview.html = connectionHtml(report);
       this.view.title = report.name;
     }
@@ -384,7 +383,6 @@ const connectionViewProvider = new ConnectionViewProvider();
 function showConnectionPanel(report: ConnectionReport): void {
   connectionLinks = report.links;
   connectionViewProvider.show(report);
-  void vscode.commands.executeCommand("hkps.connections.focus");
 }
 
 function paintConnections(editor: vscode.TextEditor, text: string, name: string, links: SignalLink[]): void {
