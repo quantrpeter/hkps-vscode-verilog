@@ -5,7 +5,7 @@ import { buildStructure, structureJump, type StructureDiagram } from "./analysis
 import { analyzeFile } from "./analysis/diagnostics";
 import { definitionOf, factsAt, hoverMarkdown } from "./analysis/facts";
 import { buildHierarchy, type HierarchyNode } from "./analysis/hierarchy";
-import { createIndex, moduleAt, upsertFile } from "./index/workspaceIndex";
+import { createIndex, indexInFolder, moduleAt, upsertFile } from "./index/workspaceIndex";
 import type { FileModel, Span, WorkspaceIndex } from "./model";
 import { identifierAt, pointToOffset } from "./model";
 import { setExtensionRoot } from "./parse/treeSitter";
@@ -347,7 +347,7 @@ async function showConnections(editor?: vscode.TextEditor): Promise<void> {
     clearConnectionMarks(active);
     return;
   }
-  const report = connectionsFor(index, module, ident.name);
+  const report = connectionsFor(indexInFolder(index, path.dirname(active.document.uri.fsPath)), module, ident.name);
   paintConnections(active, model.text, ident.name, report.links);
   showConnectionPanel(report);
 }
