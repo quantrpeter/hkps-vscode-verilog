@@ -40,6 +40,7 @@ Settings:
 - `hkps.analogy.enabled`: software analogies in hovers. On by default.
 - `hkps.macros`: for example `{ "SYNTHESIS": 1 }`, used to fade `` `ifdef `` branches
 - `hkps.clockDecorations`: underline flip-flop write targets
+- `hkps.portDirections`: show `input`/`output`/`inout` at the end of instance port connection lines
 
 ## Test
 

@@ -13,6 +13,7 @@ import { setExtensionRoot } from "./parse/treeSitter";
 const index: WorkspaceIndex = createIndex();
 let analogyEnabled = true;
 let clockDecorations = true;
+let portDirections = true;
 let macros: Record<string, string | number | boolean> = {};
 const clockDecoration = vscode.window.createTextEditorDecorationType({
   textDecoration: "underline",
@@ -31,6 +32,7 @@ const maybeConnectedDecoration = vscode.window.createTextEditorDecorationType({
   backgroundColor: "rgba(196, 163, 90, 0.22)",
   border: "1px dashed rgba(196, 163, 90, 0.8)",
 });
+const portDirectionDecoration = vscode.window.createTextEditorDecorationType({});
 const diagnosticCollection = vscode.languages.createDiagnosticCollection("hkps-verilog");
 const output = vscode.window.createOutputChannel("HKPS Verilog");
 let indexError: string | undefined;
@@ -71,7 +73,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     clockDecoration,
     inactiveDecoration,
     connectedDecoration,
-    maybeConnectedDecoration
+    maybeConnectedDecoration,
+    portDirectionDecoration
   );
 
   context.subscriptions.push(
@@ -120,6 +123,7 @@ function readConfig(): void {
   const config = vscode.workspace.getConfiguration("hkps");
   analogyEnabled = config.get<boolean>("analogy.enabled", true);
   clockDecorations = config.get<boolean>("clockDecorations", true);
+  portDirections = config.get<boolean>("portDirections", true);
   macros = config.get<Record<string, string | number | boolean>>("macros", {});
 }
 
@@ -213,7 +217,49 @@ function decorate(editor: vscode.TextEditor): void {
     }));
   editor.setDecorations(clockDecoration, clocks);
   editor.setDecorations(inactiveDecoration, inactive);
+  editor.setDecorations(portDirectionDecoration, portDirections ? portDirectionMarks(editor.document, model) : []);
 }
+
+function portDirectionMarks(document: vscode.TextDocument, model: FileModel): vscode.DecorationOptions[] {
+  const marks: vscode.DecorationOptions[] = [];
+  for (const module of model.modules) {
+    for (const instance of module.instances) {
+      const child = index.modulesByName.get(instance.moduleName)?.[0];
+      if (!child) continue;
+      instance.connections.forEach((connection, position) => {
+        const port = connection.port
+          ? child.ports.find((item) => item.name === connection.port)
+          : child.ports[position];
+        if (!port?.direction) return;
+        const tone = directionTones[port.direction];
+        if (!tone) return;
+        const line = connection.span.end.line;
+        if (line >= document.lineCount) return;
+        marks.push({
+          range: new vscode.Range(document.lineAt(line).range.end, document.lineAt(line).range.end),
+          renderOptions: {
+            after: {
+              contentText: port.direction,
+              margin: "0 0 0 1.5em",
+              color: tone.text,
+              backgroundColor: tone.fill,
+              border: `1px solid ${tone.line}`,
+              fontWeight: "bold",
+              textDecoration: "none; border-radius: 999px; padding: 0 0.7em; font-size: 0.85em;",
+            },
+          },
+        });
+      });
+    }
+  }
+  return marks;
+}
+
+const directionTones: Record<string, { text: string; fill: string; line: string }> = {
+  input: { text: "#448e73", fill: "rgba(80, 180, 150, 0.22)", line: "rgba(80, 200, 170, 0.85)" },
+  output: { text: "#da9554", fill: "rgba(230, 140, 70, 0.22)", line: "rgba(240, 150, 80, 0.85)" },
+  inout: { text: "#4d7fd5", fill: "rgba(90, 140, 230, 0.22)", line: "rgba(100, 160, 240, 0.85)" },
+};
 
 
 class ReaderHover implements vscode.HoverProvider {

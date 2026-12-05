@@ -2,7 +2,7 @@
   "name": "hkps-vscode-verilog",
   "displayName": "HKPS Verilog Reader",
   "description": "A reading coach for Verilog: hierarchy, drivers, always-block meaning, and FSMs for programmers learning hardware.",
-  "version": "0.1.17",
+  "version": "0.1.20",
   "publisher": "hongkongprogrammingsociety",
   "license": "Apache-2.0",
   "engines": {
@@ -171,6 +171,11 @@
           "type": "boolean",
           "default": true,
           "description": "Underline flip-flop write targets with a clock-domain color."
+        },
+        "hkps.portDirections": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show input/output/inout at the end of each instance port connection line."
         }
       }
     }
