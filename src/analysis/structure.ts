@@ -1,5 +1,5 @@
 import type { Instance, ModuleModel, PortDirection, Span, WorkspaceIndex } from "../model";
-import { tops } from "../index/workspaceIndex";
+import { indexInFolder, tops } from "../index/workspaceIndex";
 
 export interface StructurePort {
   name: string;
@@ -43,15 +43,16 @@ export interface StructureDiagram {
   note: string;
 }
 
-export function buildStructure(index: WorkspaceIndex, preferredTop?: string): StructureDiagram | undefined {
-  const candidates = tops(index).filter((module) => module.instances.length > 0);
+export function buildStructure(index: WorkspaceIndex, preferredTop?: string, folder?: string): StructureDiagram | undefined {
+  const scoped = folder ? indexInFolder(index, folder) : index;
+  const candidates = tops(scoped).filter((module) => module.instances.length > 0);
   const top = (preferredTop ? candidates.find((module) => module.name === preferredTop) : undefined)
     ?? candidates.sort((a, b) => b.instances.length - a.instances.length)[0];
   if (!top) return undefined;
 
   const parts: StructurePart[] = [];
   const wires: StructureWire[] = [];
-  walk(index, top, "top", parts, wires, new Set());
+  walk(scoped, top, "top", parts, wires, new Set());
   if (parts.length === 0) return undefined;
   return {
     title: `${top.name} component graph`,

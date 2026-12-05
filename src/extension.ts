@@ -453,12 +453,18 @@ async function explainAlways(uri?: vscode.Uri, offset?: number): Promise<void> {
   vscode.window.showInformationMessage(lines.join(" "));
 }
 
+function folderOf(file: string | undefined): string | undefined {
+  if (!file) return undefined;
+  return vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath
+    ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
+
 async function showStructure(): Promise<void> {
   await reindexAll();
-  const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const active = vscode.window.activeTextEditor?.document.uri.fsPath;
+  const folder = folderOf(active);
   const preferred = active ? index.files.get(active)?.modules.find((module) => module.instances.length > 0)?.name : undefined;
-  const diagram = buildStructure(index, preferred);
+  const diagram = buildStructure(index, preferred, folder);
   if (!diagram) {
     vscode.window.showInformationMessage(folder
       ? `No instantiating module in ${folder}. Open a folder of Verilog files first.`
@@ -467,12 +473,44 @@ async function showStructure(): Promise<void> {
   }
   const panel = vscode.window.createWebviewPanel("hkps.structure", diagram.title, vscode.ViewColumn.Beside, { enableScripts: true });
   panel.webview.html = structureHtml(diagram);
-  panel.webview.onDidReceiveMessage(async (message: { id?: string }) => {
+  const disposable = panel.webview.onDidReceiveMessage(async (message: { id?: string; png?: string; command?: string }) => {
+    if (message.png) {
+      await saveStructurePng(diagram, message.png);
+      return;
+    }
+    if (message.command === "fill") {
+      await fillEditor();
+      return;
+    }
     if (!message.id) return;
     const jump = structureJump(diagram, message.id);
     if (!jump) return;
     await reveal(jump.file, jump.span, jump.span.range.start, jump.span.range.end);
   });
+  panel.onDidDispose(() => disposable.dispose());
+}
+
+async function fillEditor(): Promise<void> {
+  await vscode.commands.executeCommand("workbench.action.closeSidebar");
+  await vscode.commands.executeCommand("workbench.action.closePanel");
+  await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+  await vscode.commands.executeCommand("workbench.action.maximizeEditorHideSidebar");
+}
+
+async function saveStructurePng(diagram: StructureDiagram, dataUrl: string): Promise<void> {
+  const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!match) {
+    vscode.window.showErrorMessage("Could not read the diagram image.");
+    return;
+  }
+  const target = await vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.file(path.join(path.dirname(diagram.file), `${diagram.top}.png`)),
+    filters: { PNG: ["png"] },
+    saveLabel: "Save PNG",
+  });
+  if (!target) return;
+  await vscode.workspace.fs.writeFile(target, Buffer.from(match[1], "base64"));
+  vscode.window.showInformationMessage(`Saved ${path.basename(target.fsPath)}`);
 }
 
 function structureHtml(diagram: StructureDiagram): string {
@@ -500,8 +538,12 @@ function structureHtml(diagram: StructureDiagram): string {
     .bar button { padding: 3px 10px; border: 1px solid var(--vscode-panel-border, #888); background: transparent; color: inherit; cursor: pointer; font: inherit; }
     .bar button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
     #pct { min-width: 48px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
-    .stage { height: calc(100vh - 132px); min-height: 360px; overflow: auto; }
+    .stage { position: relative; height: calc(100vh - 132px); min-height: 360px; overflow: auto; }
     svg { display: block; transform-origin: 0 0; }
+    .minimap { position: absolute; right: 12px; bottom: 12px; z-index: 2; width: 180px; max-height: 140px; padding: 4px; border: 1px solid var(--vscode-panel-border, #888); background: var(--vscode-editor-background); box-shadow: 0 2px 8px rgba(0,0,0,.28); cursor: crosshair; }
+    .minimap svg { width: 100%; height: auto; }
+    .minimap .mm-box { fill: var(--vscode-foreground); fill-opacity: 0.55; stroke: none; }
+    .minimap .mm-view { fill: var(--vscode-focusBorder, #3794ff); fill-opacity: 0.18; stroke: var(--vscode-focusBorder, #3794ff); stroke-width: 8; }
     .box { fill: var(--vscode-editor-background); stroke: var(--vscode-foreground); cursor: pointer; }
     .box:hover, .box.on { stroke: var(--vscode-focusBorder, #3794ff); stroke-width: 2; }
     .inst { font: 13px var(--vscode-editor-font-family); fill: var(--vscode-foreground); }
@@ -517,8 +559,10 @@ function structureHtml(diagram: StructureDiagram): string {
       <button type="button" id="zoom-reset">100%</button>
       <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
       <span id="pct">100%</span>
+      <button type="button" id="save-png">Save PNG</button>
+      <button type="button" id="fill">Fill window</button>
     </div>
-    <div class="stage"><svg id="graph" role="img" aria-label="Module connection graph"></svg></div>
+    <div class="stage"><svg id="graph" role="img" aria-label="Module connection graph"></svg><div class="minimap" id="minimap" role="img" aria-label="Diagram minimap"></div></div>
     <footer>${escapeHtml(diagram.note)}</footer>
     <script>
       const vscode = acquireVsCodeApi();
@@ -630,14 +674,45 @@ function structureHtml(diagram: StructureDiagram): string {
       svg.style.height = height + "px";
       let scale = 1;
       const pct = document.getElementById("pct");
-      function applyZoom(next) {
+      let applyZoom = (next) => {
         scale = Math.min(4, Math.max(0.25, next));
         svg.style.transform = "scale(" + scale + ")";
         pct.textContent = Math.round(scale * 100) + "%";
-      }
+      };
       document.getElementById("zoom-in").addEventListener("click", () => applyZoom(scale * 1.25));
       document.getElementById("zoom-out").addEventListener("click", () => applyZoom(scale / 1.25));
       document.getElementById("zoom-reset").addEventListener("click", () => applyZoom(1));
+      document.getElementById("save-png").addEventListener("click", () => savePng());
+      document.getElementById("fill").addEventListener("click", () => vscode.postMessage({ command: "fill" }));
+      function savePng() {
+        const clone = svg.cloneNode(true);
+        clone.style.transform = "";
+        clone.setAttribute("xmlns", ns);
+        const styles = getComputedStyle(document.body);
+        const ink = styles.color || "#cccccc";
+        const paper = styles.backgroundColor || "#1e1e1e";
+        clone.insertBefore(el("rect", { width: width, height: height, fill: paper }), clone.firstChild);
+        clone.querySelectorAll(".inst, .tag").forEach((node) => node.setAttribute("fill", ink));
+        clone.querySelectorAll(".mod").forEach((node) => node.setAttribute("fill", ink));
+        clone.querySelectorAll(".box").forEach((node) => {
+          node.setAttribute("fill", paper);
+          node.setAttribute("stroke", ink);
+        });
+        const xml = new XMLSerializer().serializeToString(clone);
+        const image = new Image();
+        image.onload = () => {
+          const canvas = document.createElement("canvas");
+          const ratio = 2;
+          canvas.width = width * ratio;
+          canvas.height = height * ratio;
+          const ctx = canvas.getContext("2d");
+          ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+          ctx.drawImage(image, 0, 0);
+          vscode.postMessage({ png: canvas.toDataURL("image/png") });
+        };
+        image.onerror = () => vscode.postMessage({ png: "" });
+        image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+      }
       document.querySelector(".stage").addEventListener("wheel", (event) => {
         if (!event.ctrlKey && !event.metaKey) return;
         event.preventDefault();
@@ -776,6 +851,53 @@ function structureHtml(diagram: StructureDiagram): string {
         if (!node) return;
         vscode.postMessage({ id: node.dataset.id });
       });
+      const stage = document.querySelector(".stage");
+      const minimap = document.getElementById("minimap");
+      const mini = document.createElementNS(ns, "svg");
+      mini.setAttribute("viewBox", "0 0 " + width + " " + height);
+      mini.setAttribute("role", "presentation");
+      for (const part of data.parts) {
+        const at = pos.get(part.id);
+        if (!at) continue;
+        mini.appendChild(el("rect", { x: at.x, y: at.y, width: boxW, height: at.h, class: "mm-box" }));
+      }
+      const view = el("rect", { class: "mm-view" });
+      mini.appendChild(view);
+      minimap.appendChild(mini);
+      function syncMinimap() {
+        const x = stage.scrollLeft / scale;
+        const y = stage.scrollTop / scale;
+        const w = Math.min(width, stage.clientWidth / scale);
+        const h = Math.min(height, stage.clientHeight / scale);
+        view.setAttribute("x", x);
+        view.setAttribute("y", y);
+        view.setAttribute("width", Math.max(8, w));
+        view.setAttribute("height", Math.max(8, h));
+      }
+      function jumpMinimap(event) {
+        const bounds = mini.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) return;
+        const x = ((event.clientX - bounds.left) / bounds.width) * width;
+        const y = ((event.clientY - bounds.top) / bounds.height) * height;
+        const w = stage.clientWidth / scale;
+        const h = stage.clientHeight / scale;
+        stage.scrollLeft = Math.max(0, (x - w / 2) * scale);
+        stage.scrollTop = Math.max(0, (y - h / 2) * scale);
+        syncMinimap();
+      }
+      let dragging = false;
+      minimap.addEventListener("pointerdown", (event) => {
+        dragging = true;
+        minimap.setPointerCapture(event.pointerId);
+        jumpMinimap(event);
+      });
+      minimap.addEventListener("pointermove", (event) => { if (dragging) jumpMinimap(event); });
+      minimap.addEventListener("pointerup", () => { dragging = false; });
+      stage.addEventListener("scroll", syncMinimap);
+      window.addEventListener("resize", syncMinimap);
+      const zoomed = applyZoom;
+      applyZoom = (next) => { zoomed(next); syncMinimap(); };
+      syncMinimap();
     </script>
   </body></html>`;
 }

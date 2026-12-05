@@ -1,3 +1,4 @@
+import * as path from "path";
 import type { FileModel, ModuleModel, WorkspaceIndex } from "../model";
 import { emptyIndex } from "../model";
 import { detectFsm } from "../analysis/fsm";
@@ -53,15 +54,28 @@ export function findModules(index: WorkspaceIndex, name: string): ModuleModel[] 
   return index.modulesByName.get(name) ?? [];
 }
 
-export function tops(index: WorkspaceIndex): ModuleModel[] {
+export function filesInFolder(index: WorkspaceIndex, folder: string): FileModel[] {
+  const root = folder.endsWith(path.sep) ? folder : folder + path.sep;
+  return [...index.files.values()].filter((file) => file.file === folder || file.file.startsWith(root));
+}
+
+export function indexInFolder(index: WorkspaceIndex, folder: string): WorkspaceIndex {
+  const scoped = emptyIndex();
+  for (const file of filesInFolder(index, folder)) scoped.files.set(file.file, file);
+  rebuildModuleMap(scoped);
+  return scoped;
+}
+
+export function tops(index: WorkspaceIndex, folder?: string): ModuleModel[] {
+  const files = folder ? filesInFolder(index, folder) : [...index.files.values()];
   const instantiated = new Set<string>();
-  for (const file of index.files.values()) {
+  for (const file of files) {
     for (const module of file.modules) {
       for (const instance of module.instances) instantiated.add(instance.moduleName);
     }
   }
   const topsFound: ModuleModel[] = [];
-  for (const file of index.files.values()) {
+  for (const file of files) {
     for (const module of file.modules) {
       if (!instantiated.has(module.name)) topsFound.push(module);
     }

@@ -145,6 +145,18 @@ test("scanning a folder shows which component contains which and which wire join
   assert.ok(diagram?.wires.some((wire) => wire.signal === "wb_wdata_i" && wire.fromPort === "wb_wdata" && wire.toPort === "wdata"));
 });
 
+test("structure diagram stays inside the active file's workspace folder", async () => {
+  const index = createIndex();
+  const here = "/ws/current/rtl/top.v";
+  const other = "/ws/other/rtl/top.v";
+  await upsertFile(index, here, "module top; leaf u_here(); endmodule\nmodule leaf; endmodule\n");
+  await upsertFile(index, other, "module top; other_leaf u_other(); endmodule\nmodule other_leaf; endmodule\n");
+  const diagram = buildStructure(index, "top", "/ws/current");
+  assert.equal(diagram?.file, here);
+  assert.deepEqual(diagram?.parts.map((part) => part.instName), ["u_here"]);
+  assert.equal(diagram?.parts[0]?.moduleName, "leaf");
+});
+
 test("clicking a signal lists wires it drives, wires that drive it, and possible port links", async () => {
   const index = createIndex();
   const file = path.join(fixtures, "05_hierarchy.v");
