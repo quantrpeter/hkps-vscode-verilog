@@ -935,12 +935,14 @@ function connectionHtml(report: ConnectionReport): string {
   const drivenBy = indexed.filter((item) => item.link.kind === "driven-by");
   const drives = indexed.filter((item) => item.link.kind === "drives");
   const maybe = indexed.filter((item) => item.link.kind === "maybe");
+  // highlight each element in item.link.via separated by dot with different colors
+  const highlightVia = (via: string) => via.split(".").map((part, index) => `<span class="via-part via-part-${index}">${escapeHtml(part)}</span>`).join(".");
   const card = (item: { link: SignalLink; index: number }, tone: string, action: string) => {
     const where = `${path.basename(item.link.file)}:${item.link.span.start.line + 1}`;
     return `<article class="card ${tone}">
       <button class="jump" data-index="${item.index}">
         <span class="name">${escapeHtml(item.link.other)}</span>
-        <span class="via">${escapeHtml(item.link.via)}</span>
+        <span class="via">${highlightVia(item.link.via)}</span>
         <span class="where">${escapeHtml(where)}</span>
       </button>
       <button class="go" data-index="${item.index}">${action}</button>
@@ -990,6 +992,11 @@ function connectionHtml(report: ConnectionReport): string {
     button.jump { display: block; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; }
     .name { display: block; font-family: var(--vscode-editor-font-family); font-size: 15px; font-weight: 650; }
     .via, .where, .empty { display: block; margin-top: 3px; color: var(--muted); }
+    .via-part-0 { color: #3fa36a; }
+    .via-part-1 { color: #4c8dff; }
+    .via-part-2 { color: #c4923a; }
+    .via-part-3 { color: #d9534f; }
+    .via-part-4 { color: #8e44ad; }
     button.go { margin-top: 12px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; }
     button.go:hover, button.jump:hover .name, tr:hover td { color: var(--vscode-textLink-foreground, var(--drives)); }
     .maybe-block { padding: 0 16px 8px; }
